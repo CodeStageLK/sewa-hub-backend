@@ -16,6 +16,7 @@ import { LocationsModule } from './modules/locations/locations.module';
 import { ProvidersModule } from './modules/providers/providers.module';
 import { ProviderMatchingModule } from './modules/provider-matching/provider-matching.module';
 import { ServiceRequestsModule } from './modules/service-requests/service-requests.module';
+import { AdminUsersModule } from './modules/admin-users/admin-users.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { ServiceRequestsModule } from './modules/service-requests/service-reques
     ProvidersModule,
     ProviderMatchingModule,
     ServiceRequestsModule,
+    AdminUsersModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

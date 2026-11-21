@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateCategoryDto, CreateServiceDto, PaginationDto, UpdateCategoryDto, UpdateServiceDto } from './catalog.dto';
@@ -39,10 +39,10 @@ export class CatalogService {
       ...(query.search ? { name: { contains: query.search, mode: 'insensitive' } } : {}),
     };
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.category.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      this.prisma.category.findMany({ where, include: { _count: { select: { services: true, children: { where: { deletedAt: null } } } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.category.count({ where }),
     ]);
-    return { items, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    return { items: items.map(({ _count, ...category }) => ({ ...category, serviceCount: _count.services, childCount: _count.children })), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
   async getCategory(idOrSlug: string) {
@@ -55,47 +55,75 @@ export class CatalogService {
   }
 
   async createCategory(input: CreateCategoryDto) {
-    if (input.parentId) {
-      const parent = await this.prisma.category.findFirst({ where: { id: input.parentId, deletedAt: null } });
-      if (!parent) throw new BadRequestException('Parent category is invalid.');
+    const name = input.name.trim();
+    const slug = input.slug ? this.slug(input.slug) : this.slug(name);
+    if (!name || !slug) throw new BadRequestException('A name and valid category slug are required.');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        if (input.parentId) await this.lockCategory(tx, input.parentId, 'Parent category is invalid.');
+        return tx.category.create({ data: {
+          parentId: input.parentId, slug, name, nameSi: input.nameSi, nameTa: input.nameTa,
+          description: input.description, sortOrder: input.sortOrder ?? 0, isActive: input.isActive ?? true,
+        } });
+      }, { maxWait: 10_000, timeout: 30_000 });
+    } catch (error) {
+      this.rethrowCategoryConflict(error);
     }
-    const slug = input.slug ? this.slug(input.slug) : this.slug(input.name);
-    if (!slug) throw new BadRequestException('A valid category slug is required.');
-    return this.prisma.category.create({ data: {
-      parentId: input.parentId,
-      slug,
-      name: input.name,
-      nameSi: input.nameSi,
-      nameTa: input.nameTa,
-      description: input.description,
-      sortOrder: input.sortOrder ?? 0,
-      isActive: input.isActive ?? true,
-    } });
   }
 
   async updateCategory(id: string, input: UpdateCategoryDto) {
-    await this.getCategoryRecord(id);
-    if (input.parentId) {
-      if (input.parentId === id) throw new BadRequestException('A category cannot be its own parent.');
-      const parent = await this.prisma.category.findFirst({ where: { id: input.parentId, deletedAt: null } });
-      if (!parent) throw new BadRequestException('Parent category is invalid.');
+    if (input.name !== undefined && !input.name.trim()) throw new BadRequestException('Category name cannot be blank.');
+    const slug = input.slug || input.name ? this.slug(input.slug ?? input.name ?? '') : undefined;
+    if (slug === '') throw new BadRequestException('A valid category slug is required.');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        if (input.parentId === id) throw new BadRequestException('A category cannot be its own parent.');
+        if (input.parentId) await this.lockCategory(tx, input.parentId, 'Parent category is invalid.');
+        await this.lockCategory(tx, id, 'Category not found.', true);
+        return tx.category.update({ where: { id }, data: {
+          ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+          ...(slug !== undefined ? { slug } : {}),
+          ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+          ...(input.nameSi !== undefined ? { nameSi: input.nameSi } : {}),
+          ...(input.nameTa !== undefined ? { nameTa: input.nameTa } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        } });
+      }, { maxWait: 10_000, timeout: 30_000 });
+    } catch (error) {
+      this.rethrowCategoryConflict(error);
     }
-    return this.prisma.category.update({ where: { id }, data: {
-      ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
-      ...(input.slug || input.name ? { slug: this.slug(input.slug ?? input.name ?? '') } : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.nameSi !== undefined ? { nameSi: input.nameSi } : {}),
-      ...(input.nameTa !== undefined ? { nameTa: input.nameTa } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-    } });
   }
 
-  private async getCategoryRecord(id: string) {
-    const category = await this.prisma.category.findFirst({ where: { id, deletedAt: null } });
-    if (!category) throw new NotFoundException('Category not found.');
+  async deleteCategory(id: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockCategory(tx, id, 'Category not found.', true);
+      const [serviceCount, childCount] = await Promise.all([
+        tx.service.count({ where: { categoryId: id } }),
+        tx.category.count({ where: { parentId: id, deletedAt: null } }),
+      ]);
+      if (serviceCount) throw new ConflictException('This category cannot be deleted while services are assigned to it.');
+      if (childCount) throw new ConflictException('This category cannot be deleted while it has subcategories.');
+      await tx.category.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+    }, { maxWait: 10_000, timeout: 30_000 });
+  }
+
+  private async lockCategory(tx: Prisma.TransactionClient, id: string, message: string, notFound = false) {
+    await tx.$queryRaw`SELECT id FROM categories WHERE id = ${id}::uuid FOR UPDATE`;
+    const category = await tx.category.findFirst({ where: { id, deletedAt: null } });
+    if (!category) {
+      if (notFound) throw new NotFoundException(message);
+      throw new BadRequestException(message);
+    }
     return category;
+  }
+
+  private rethrowCategoryConflict(error: unknown): never {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new ConflictException('A category with this URL already exists, including deleted categories.');
+    }
+    throw error;
   }
 
   async listServices(query: PaginationDto & { categoryId?: string; active?: boolean }) {
@@ -125,31 +153,25 @@ export class CatalogService {
   }
 
   async createService(input: CreateServiceDto) {
-    const category = await this.prisma.category.findFirst({ where: { id: input.categoryId, deletedAt: null } });
-    if (!category) throw new BadRequestException('Category is invalid.');
     const slug = input.slug ? this.slug(input.slug) : this.slug(input.name);
     if (!slug) throw new BadRequestException('A valid service slug is required.');
-    return this.prisma.service.create({ data: {
-      categoryId: input.categoryId,
-      slug,
-      name: input.name,
-      description: input.description,
-      pricingType: input.pricingType,
-      priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null,
-      priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null,
-      currency: input.currency ?? 'LKR',
-      isActive: input.isActive ?? true,
-    } });
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockCategory(tx, input.categoryId, 'Category is invalid.');
+      return tx.service.create({ data: {
+        categoryId: input.categoryId, slug, name: input.name, description: input.description,
+        pricingType: input.pricingType, priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null,
+        priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null, currency: input.currency ?? 'LKR',
+        isActive: input.isActive ?? true,
+      } });
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async updateService(id: string, input: UpdateServiceDto) {
-    const existing = await this.prisma.service.findFirst({ where: { id, deletedAt: null } });
-    if (!existing) throw new NotFoundException('Service not found.');
-    if (input.categoryId) {
-      const category = await this.prisma.category.findFirst({ where: { id: input.categoryId, deletedAt: null } });
-      if (!category) throw new BadRequestException('Category is invalid.');
-    }
-    return this.prisma.service.update({ where: { id }, data: {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.service.findFirst({ where: { id, deletedAt: null } });
+      if (!existing) throw new NotFoundException('Service not found.');
+      if (input.categoryId) await this.lockCategory(tx, input.categoryId, 'Category is invalid.');
+      return tx.service.update({ where: { id }, data: {
       ...(input.categoryId ? { categoryId: input.categoryId } : {}),
       ...(input.slug || input.name ? { slug: this.slug(input.slug ?? input.name ?? '') } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -159,7 +181,8 @@ export class CatalogService {
       ...(input.priceTo !== undefined ? { priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null } : {}),
       ...(input.currency !== undefined ? { currency: input.currency } : {}),
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-    } });
+      } });
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async deactivateService(id: string) {

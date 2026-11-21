@@ -36,6 +36,29 @@ export class PaginationDto {
   search?: string;
 }
 
+export class AdminCategoryQueryDto extends PaginationDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class ServiceQueryDto extends PaginationDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+}
+
+export class AdminServiceQueryDto extends ServiceQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
+  @IsBoolean()
+  active?: boolean;
+}
+
 export class CreateCategoryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

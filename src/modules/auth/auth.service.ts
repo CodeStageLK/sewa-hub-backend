@@ -544,7 +544,13 @@ export class AuthService {
         ),
       ],
       customerProfile: session.user.customerProfile,
-      providerProfile: session.user.providerProfile,
+      providerProfile:
+        session.user.providerProfile &&
+        roles.some((role) =>
+          role.code === (session.user.providerProfile?.providerType === 'BUSINESS' ? 'BUSINESS_PROVIDER' : 'INDIVIDUAL_PROVIDER'),
+        )
+          ? session.user.providerProfile
+          : null,
     };
   }
 

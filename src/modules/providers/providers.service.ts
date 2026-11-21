@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { LocationType, Prisma, ProviderType, VerificationStatus } from '@prisma/client';
+import { LocationType, Prisma, ProviderType, UserStatus, VerificationStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuthPrincipal } from '../auth/auth.types';
 import { ProviderAvailabilityDto, ProviderCategoryDto, ProviderCoverageDto, ProviderSearchDto, ProviderServiceDto, UpdateBusinessDetailsDto, UpdateProviderProfileDto } from './providers.dto';
@@ -187,6 +187,7 @@ export class ProvidersService {
       isActive: true,
       deletedAt: null,
       verificationStatus: VerificationStatus.APPROVED,
+      user: { status: UserStatus.ACTIVE, deletedAt: null },
       ...(query.providerType ? { providerType: query.providerType as ProviderType } : {}),
       ...(query.minRating ? { averageRating: { gte: new Prisma.Decimal(query.minRating) } } : {}),
       ...(query.keyword ? { OR: [{ displayName: { contains: query.keyword, mode: 'insensitive' } }, { description: { contains: query.keyword, mode: 'insensitive' } }] } : {}),
@@ -209,7 +210,7 @@ export class ProvidersService {
 
   async publicDetail(idOrSlug: string) {
     const profile = await this.prisma.providerProfile.findFirst({
-      where: { isActive: true, deletedAt: null, verificationStatus: VerificationStatus.APPROVED, OR: [{ id: idOrSlug }, { displayName: { equals: idOrSlug } }] },
+      where: { isActive: true, deletedAt: null, verificationStatus: VerificationStatus.APPROVED, user: { status: UserStatus.ACTIVE, deletedAt: null }, OR: [{ id: idOrSlug }, { displayName: { equals: idOrSlug } }] },
       select: { id: true, providerType: true, displayName: true, description: true, experienceYears: true, profileImageId: true, verificationStatus: true, averageRating: true, totalReviews: true, profileCompletion: true, businessDetails: true, providerServices: { where: { isActive: true }, include: { service: { select: { id: true, name: true, slug: true, category: { select: { id: true, name: true, slug: true } } } } } }, serviceAreas: { include: { location: { select: { id: true, type: true, name: true, slug: true } } } }, portfolio: { include: { media: { include: { mediaFile: { select: { id: true, objectKey: true, mimeType: true } } } } } } },
     });
     if (!profile) throw new NotFoundException('Provider not found.');

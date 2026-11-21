@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseBoolPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseBoolPipe, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiConflictResponse, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permissions } from '../../decorators/permissions.decorator';
 import { Public } from '../../decorators/public.decorator';
-import { CreateCategoryDto, CreateServiceDto, PaginationDto, UpdateCategoryDto, UpdateServiceDto } from './catalog.dto';
+import { AdminCategoryQueryDto, AdminServiceQueryDto, CreateCategoryDto, CreateServiceDto, PaginationDto, ServiceQueryDto, UpdateCategoryDto, UpdateServiceDto } from './catalog.dto';
 import { CatalogService } from './catalog.service';
 
 @ApiTags('catalog')
@@ -20,7 +20,7 @@ export class CatalogController {
 
   @Get('services')
   @Public()
-  listServices(@Query() query: PaginationDto & { categoryId?: string }) { return this.catalog.listServices(query); }
+  listServices(@Query() query: ServiceQueryDto) { return this.catalog.listServices(query); }
 
   @Get('services/:idOrSlug')
   @Public()
@@ -35,6 +35,15 @@ export class CatalogController {
   @ApiBearerAuth()
   @Permissions('categories.manage')
   updateCategory(@Param('id') id: string, @Body() input: UpdateCategoryDto) { return this.catalog.updateCategory(id, input); }
+
+  @Delete('admin/categories/:id')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Soft-delete a service category with no assigned services or non-deleted subcategories' })
+  @ApiNoContentResponse({ description: 'Category deleted.' })
+  @ApiConflictResponse({ description: 'Category has assigned services or subcategories.' })
+  @Permissions('categories.manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteCategory(@Param('id', ParseUUIDPipe) id: string) { await this.catalog.deleteCategory(id); }
 
   @Patch('admin/categories/:id/status')
   @ApiBearerAuth()
@@ -62,11 +71,12 @@ export class CatalogController {
 
   @Get('admin/categories')
   @ApiBearerAuth()
+  @ApiOperation({ summary: 'List categories with directly assigned serviceCount and non-deleted childCount' })
   @Permissions('categories.manage')
-  adminCategories(@Query() query: PaginationDto & { active?: boolean }) { return this.catalog.listCategoriesAdmin(query); }
+  adminCategories(@Query() query: AdminCategoryQueryDto) { return this.catalog.listCategoriesAdmin(query); }
 
   @Get('admin/services')
   @ApiBearerAuth()
   @Permissions('services.manage')
-  adminServices(@Query() query: PaginationDto & { categoryId?: string; active?: boolean }) { return this.catalog.listServices(query); }
+  adminServices(@Query() query: AdminServiceQueryDto) { return this.catalog.listServices(query); }
 }

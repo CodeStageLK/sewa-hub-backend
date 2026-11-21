@@ -1,0 +1,61 @@
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { CatalogService } from './catalog.service';
+
+describe('CatalogService category management', () => {
+  const category = { id: 'category-id', slug: 'original', name: 'Original' };
+  let tx: {
+    $queryRaw: jest.Mock;
+    category: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock; count: jest.Mock };
+    service: { count: jest.Mock; create: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
+  };
+  let service: CatalogService;
+  beforeEach(() => {
+    tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      category: { findFirst: jest.fn().mockResolvedValue(category), create: jest.fn().mockResolvedValue(category), update: jest.fn().mockResolvedValue(category), count: jest.fn().mockResolvedValue(0) },
+      service: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue({ id: 'service-id' }), update: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = { $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    service = new CatalogService(prisma as unknown as PrismaService);
+  });
+
+  it('creates a category, rejects blank names and reports duplicate slugs', async () => {
+    await service.createCategory({ name: ' Repairs ' });
+    expect(tx.category.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'Repairs', slug: 'repairs' }) }));
+    await expect(service.createCategory({ name: '   ' })).rejects.toBeInstanceOf(BadRequestException);
+    tx.category.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: 'test' }));
+    await expect(service.createCategory({ name: 'Repairs' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('renames without changing a supplied slug', async () => {
+    await service.updateCategory(category.id, { name: 'Changed', slug: category.slug });
+    expect(tx.category.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'Changed', slug: 'original' }) }));
+  });
+
+  it('soft-deletes empty categories but rejects services, subcategories and missing categories', async () => {
+    await service.deleteCategory(category.id);
+    expect(tx.category.update).toHaveBeenCalledWith({ where: { id: category.id }, data: { deletedAt: expect.any(Date), isActive: false } });
+    tx.category.update.mockClear();
+    tx.service.count.mockResolvedValue(1);
+    await expect(service.deleteCategory(category.id)).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.category.update).not.toHaveBeenCalled();
+    tx.service.count.mockResolvedValue(0);
+    tx.category.count.mockResolvedValue(1);
+    await expect(service.deleteCategory(category.id)).rejects.toBeInstanceOf(ConflictException);
+    tx.category.findFirst.mockResolvedValue(null);
+    await expect(service.deleteCategory(category.id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('locks and validates the category before assigning a service or child', async () => {
+    tx.category.findFirst.mockResolvedValue(null);
+    await expect(service.createService({ categoryId: 'missing', name: 'Repair' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateService('service-id', { categoryId: 'missing' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.createCategory({ parentId: 'missing', name: 'Child' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(tx.service.create).not.toHaveBeenCalled();
+    expect(tx.service.update).not.toHaveBeenCalled();
+    expect(tx.category.create).not.toHaveBeenCalled();
+  });
+});
