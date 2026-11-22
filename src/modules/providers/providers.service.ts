@@ -92,12 +92,15 @@ export class ProvidersService {
 
   async addService(principal: AuthPrincipal, input: ProviderServiceDto) {
     const id = await this.own(principal);
-    const service = await this.prisma.service.findFirst({ where: { id: input.serviceId, isActive: true, deletedAt: null }, include: { category: true } });
-    if (!service) throw new BadRequestException('Service is invalid.');
-    const category = await this.prisma.providerCategory.findUnique({ where: { providerProfileId_categoryId: { providerProfileId: id, categoryId: service.categoryId } } });
-    if (!category) throw new BadRequestException('Add the service category before assigning this service.');
     if (input.priceFrom && input.priceTo && new Prisma.Decimal(input.priceFrom).gt(new Prisma.Decimal(input.priceTo))) throw new BadRequestException('Minimum price cannot exceed maximum price.');
-    return this.prisma.providerService.create({ data: { providerProfileId: id, serviceId: service.id, description: input.description, priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null, priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null, currency: input.currency ?? 'LKR', isActive: input.isActive ?? true } });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM services WHERE id = ${input.serviceId}::uuid FOR UPDATE`;
+      const service = await tx.service.findFirst({ where: { id: input.serviceId, isActive: true, deletedAt: null } });
+      if (!service) throw new BadRequestException('Service is invalid.');
+      const category = await tx.providerCategory.findUnique({ where: { providerProfileId_categoryId: { providerProfileId: id, categoryId: service.categoryId } } });
+      if (!category) throw new BadRequestException('Add the service category before assigning this service.');
+      return tx.providerService.create({ data: { providerProfileId: id, serviceId: service.id, description: input.description, priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null, priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null, currency: input.currency ?? 'LKR', isActive: input.isActive ?? true } });
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async updateService(principal: AuthPrincipal, serviceId: string, input: ProviderServiceDto) {

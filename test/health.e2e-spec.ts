@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { configureApp } from '../src/common/configure-app';
@@ -58,6 +59,35 @@ describe('API foundation', () => {
     expect(response.body).toMatchObject({ status: 'ok' });
   });
 
+  it('allows credentials for an exact configured CORS origin', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .set('Origin', 'http://localhost:5173')
+      .expect(200);
+    expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
+  });
+
+  it('answers credentialed API preflight requests for an allowed origin', async () => {
+    const response = await request(app.getHttpServer())
+      .options('/api/v1/auth/refresh')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'authorization,content-type,x-csrf-token')
+      .expect(204);
+    expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
+    expect(response.headers['access-control-allow-headers']).toContain('x-csrf-token');
+  });
+
+  it('does not grant CORS access to an unconfigured origin', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .set('Origin', 'https://untrusted.example')
+      .expect(200);
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('reports database health through a real ping call', async () => {
     const response = await request(app.getHttpServer())
       .get('/api/v1/health/database')
@@ -115,6 +145,21 @@ describe('API foundation', () => {
     expect(response.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringContaining('servhub_csrf=')]),
     );
+  });
+
+  it('marks production auth cookies for cross-site credentialed requests', async () => {
+    const config = app.get(ConfigService);
+    config.set('NODE_ENV', 'production');
+    try {
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/auth/csrf')
+        .expect(200);
+      const csrfCookie = response.headers['set-cookie']?.[0] ?? '';
+      expect(csrfCookie).toContain('SameSite=None');
+      expect(csrfCookie).toContain('Secure');
+    } finally {
+      config.set('NODE_ENV', 'test');
+    }
   });
 
   it('requires a matching CSRF header before using refresh cookies', async () => {

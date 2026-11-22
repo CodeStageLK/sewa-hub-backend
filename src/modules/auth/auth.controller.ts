@@ -424,12 +424,13 @@ export class AuthController {
   private cookieOptions(): {
     path: string;
     secure: boolean;
-    sameSite: 'strict';
+    sameSite: 'strict' | 'none';
   } {
+    const production = this.config.getOrThrow<string>('NODE_ENV') === 'production';
     return {
       path: AUTH_COOKIE_PATH,
-      secure: this.config.getOrThrow<string>('NODE_ENV') === 'production',
-      sameSite: 'strict',
+      secure: production,
+      sameSite: production ? 'none' : 'strict',
     };
   }
 }

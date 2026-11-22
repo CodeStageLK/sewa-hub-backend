@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../src/database/prisma.service';
 import { CatalogService } from '../src/modules/catalog/catalog.service';
+import { ProvidersService } from '../src/modules/providers/providers.service';
+import type { AuthPrincipal } from '../src/modules/auth/auth.types';
 
 const databaseUrl = process.env.CATEGORY_TEST_DATABASE_URL;
 const branch = process.env.CATEGORY_TEST_BRANCH;
@@ -59,6 +61,33 @@ describeIfConfigured('category management on an isolated database', () => {
     expect(await prisma.category.findUnique({ where: { id: category.id } })).toEqual(expect.objectContaining({ isActive: false, deletedAt: expect.any(Date) }));
   }, 30_000);
 
+  it('maps descendant services and counts every provider listing', async () => {
+    const parent = await createCategory('mapping-parent');
+    const child = await createCategory('mapping-child', parent.id);
+    const other = await createCategory('mapping-other');
+    const mapped = await catalog.createService({ categoryId: child.id, name: `mapped-${suffix}` });
+    await catalog.createService({ categoryId: other.id, name: `other-${suffix}` });
+    const userIds: string[] = [];
+    try {
+      for (const [status, verified] of [['ACTIVE', 'APPROVED'], ['PENDING', 'APPROVED'], ['ACTIVE', 'PENDING']] as const) {
+        const user = await prisma.user.create({ data: { email: `${randomUUID()}@example.test`, status } });
+        userIds.push(user.id);
+        const profile = await prisma.providerProfile.create({ data: { userId: user.id, providerType: 'INDIVIDUAL', displayName: 'Test provider', verificationStatus: verified } });
+        await prisma.providerService.create({ data: { providerProfileId: profile.id, serviceId: mapped.id } });
+      }
+      const result = await catalog.listCategoryServicesAdmin(parent.id, { page: 1, limit: 1 });
+      expect(result.pagination.total).toBe(1);
+      expect(result.items).toEqual([expect.objectContaining({ id: mapped.id, category: { id: child.id, name: child.name }, listingCount: 3 })]);
+      await expect(catalog.deleteService(mapped.id)).rejects.toBeInstanceOf(ConflictException);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
+    await catalog.deleteService(mapped.id);
+    const remaining = await catalog.listCategoryServicesAdmin(parent.id, { page: 1, limit: 20 });
+    expect(remaining.items).toEqual([]);
+    expect(await prisma.service.findUnique({ where: { id: mapped.id } })).toEqual(expect.objectContaining({ deletedAt: expect.any(Date), isActive: false }));
+  }, 30_000);
+
   it('does not allow concurrent service assignment and category deletion to both succeed', async () => {
     for (let index = 0; index < 3; index += 1) {
       const category = await createCategory(`race-${index}`);
@@ -69,6 +98,33 @@ describeIfConfigured('category management on an isolated database', () => {
       expect([deletion.status, assignment.status].sort()).toEqual(['fulfilled', 'rejected']);
       const record = await prisma.category.findUniqueOrThrow({ where: { id: category.id }, include: { _count: { select: { services: true } } } });
       expect(Boolean(record.deletedAt) && record._count.services > 0).toBe(false);
+    }
+  }, 60_000);
+
+  it('serializes provider listing creation with service deletion', async () => {
+    const category = await createCategory('listing-race');
+    const user = await prisma.user.create({ data: { email: `${randomUUID()}@example.test`, status: 'ACTIVE' } });
+    try {
+      const profile = await prisma.providerProfile.create({ data: { userId: user.id, providerType: 'INDIVIDUAL', displayName: 'Test provider' } });
+      await prisma.providerCategory.create({ data: { providerProfileId: profile.id, categoryId: category.id } });
+      const principal: AuthPrincipal = {
+        id: user.id, email: user.email ?? '', isEmailVerified: false, sessionId: 'test',
+        roles: [], permissions: [], customerProfile: null,
+        providerProfile: { id: profile.id, providerType: profile.providerType, verificationStatus: profile.verificationStatus, isActive: profile.isActive },
+      };
+      const providers = new ProvidersService(prisma);
+      for (let index = 0; index < 3; index += 1) {
+        const service = await catalog.createService({ categoryId: category.id, name: `listing-race-${index}-${suffix}` });
+        const [deletion, assignment] = await Promise.allSettled([
+          catalog.deleteService(service.id),
+          providers.addService(principal, { serviceId: service.id }),
+        ]);
+        expect([deletion.status, assignment.status].sort()).toEqual(['fulfilled', 'rejected']);
+        const record = await prisma.service.findUniqueOrThrow({ where: { id: service.id }, include: { _count: { select: { providerServices: true } } } });
+        expect(Boolean(record.deletedAt) && record._count.providerServices > 0).toBe(false);
+      }
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
     }
   }, 60_000);
 });

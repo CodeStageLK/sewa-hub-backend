@@ -73,10 +73,18 @@ Copy-Item .env.example .env
 pnpm dev
 ```
 
-Configure `VITE_API_BASE_URL` for the backend. Customer uses port 5173, admin
-5174 and provider portal 5175; backend uses 3000 in its example. Configure
-matching CORS origins when these change. Each frontend supports `pnpm build`,
-`pnpm preview`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+In development, each frontend proxies `/api` to the backend on port 3000, so
+browser requests are same-origin and do not depend on CORS. Set
+`VITE_API_PROXY_TARGET` if the backend is hosted elsewhere. Production builds
+use `VITE_API_BASE_URL`; configure the backend's `CORS_ORIGINS` as a
+comma-separated allowlist of the exact HTTPS origins for the deployed
+frontends. Do not use wildcards. Customer uses port 5173, provider portal 5174
+and admin 5175. Each frontend supports `pnpm build`, `pnpm preview`,
+`pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+
+Web refresh cookies use `SameSite=None; Secure` in production so browsers can
+send them to a separately hosted API. Refresh requests require the CSRF cookie
+and matching `x-csrf-token` header; keep the exact CORS allowlist in place.
 
 Authentication is not implemented. Admin and provider dashboard placeholders
 must not be treated as secure or deployed as production applications.

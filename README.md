@@ -21,7 +21,9 @@ pnpm start:dev
 Configure `NODE_ENV`, `PORT`, `DATABASE_URL`, `JWT_ACCESS_SECRET`,
 `JWT_REFRESH_SECRET` and comma-separated `CORS_ORIGINS` in `.env`. Use distinct
 random secrets of at least 32 characters and an appropriate PostgreSQL URL.
-Secrets must not be committed. All required values are validated on startup.
+In production, `CORS_ORIGINS` must contain the exact HTTPS origins of the
+deployed frontends; wildcard origins are not accepted. Secrets must not be
+committed. All required values are validated on startup.
 The local API listens on port 3000 by default in the example configuration.
 
 ## API

@@ -45,6 +45,46 @@ export class CatalogService {
     return { items: items.map(({ _count, ...category }) => ({ ...category, serviceCount: _count.services, childCount: _count.children })), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
+  async listCategoryServicesAdmin(categoryId: string, query: PaginationDto) {
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!category) throw new NotFoundException('Category not found.');
+
+    const descendants = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH RECURSIVE category_tree AS (
+        SELECT id FROM categories WHERE id = ${categoryId}::uuid AND deleted_at IS NULL
+        UNION
+        SELECT child.id FROM categories child
+        JOIN category_tree parent ON child.parent_id = parent.id
+        WHERE child.deleted_at IS NULL
+      )
+      SELECT id FROM category_tree
+    `;
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const where: Prisma.ServiceWhereInput = { categoryId: { in: descendants.map(({ id }) => id) }, deletedAt: null };
+    const [services, total] = await this.prisma.$transaction([
+      this.prisma.service.findMany({
+        where,
+        select: {
+          id: true, name: true, isActive: true, deletedAt: true,
+          category: { select: { id: true, name: true } },
+          _count: { select: { providerServices: true } },
+        },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.service.count({ where }),
+    ]);
+    return {
+      items: services.map(({ _count, ...service }) => ({ ...service, listingCount: _count.providerServices })),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
   async getCategory(idOrSlug: string) {
     const category = await this.prisma.category.findFirst({
       where: { isActive: true, deletedAt: null, OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
@@ -153,16 +193,35 @@ export class CatalogService {
   }
 
   async createService(input: CreateServiceDto) {
-    const slug = input.slug ? this.slug(input.slug) : this.slug(input.name);
-    if (!slug) throw new BadRequestException('A valid service slug is required.');
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockCategory(tx, input.categoryId, 'Category is invalid.');
-      return tx.service.create({ data: {
-        categoryId: input.categoryId, slug, name: input.name, description: input.description,
-        pricingType: input.pricingType, priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null,
-        priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null, currency: input.currency ?? 'LKR',
-        isActive: input.isActive ?? true,
-      } });
+    const name = input.name.trim();
+    const slug = input.slug ? this.slug(input.slug) : this.slug(name);
+    if (!name || !slug) throw new BadRequestException('A name and valid service slug are required.');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockCategory(tx, input.categoryId, 'Category is invalid.');
+        return tx.service.create({ data: {
+          categoryId: input.categoryId, slug, name, description: input.description,
+          pricingType: input.pricingType, priceFrom: input.priceFrom ? new Prisma.Decimal(input.priceFrom) : null,
+          priceTo: input.priceTo ? new Prisma.Decimal(input.priceTo) : null, currency: input.currency ?? 'LKR',
+          isActive: input.isActive ?? true,
+        } });
+      }, { maxWait: 10_000, timeout: 30_000 });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('A service with this URL already exists, including deleted services.');
+      }
+      throw error;
+    }
+  }
+
+  async deleteService(id: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM services WHERE id = ${id}::uuid FOR UPDATE`;
+      const service = await tx.service.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+      if (!service) throw new NotFoundException('Service not found.');
+      const listingCount = await tx.providerService.count({ where: { serviceId: id } });
+      if (listingCount) throw new ConflictException('This service cannot be deleted while provider listings are assigned to it.');
+      await tx.service.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
     }, { maxWait: 10_000, timeout: 30_000 });
   }
 

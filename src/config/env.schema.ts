@@ -1,26 +1,35 @@
 import Joi from 'joi';
 
+function validateOrigins(value: string, helpers: Joi.CustomHelpers, production = false) {
+  const entries = value.split(',').map((entry) => entry.trim());
+  if (
+    entries.some((entry) => {
+      try {
+        const url = new URL(entry);
+        return (
+          !['http:', 'https:'].includes(url.protocol) ||
+          (production && url.protocol !== 'https:') ||
+          url.origin !== entry
+        );
+      } catch {
+        return true;
+      }
+    })
+  ) {
+    return helpers.error('any.invalid');
+  }
+  return value;
+}
+
 const origins = Joi.string()
   .required()
-  .custom((value: string, helpers) => {
-    const entries = value.split(',').map((entry) => entry.trim());
-    if (
-      entries.some((entry) => {
-        try {
-          const url = new URL(entry);
-          return (
-            !['http:', 'https:'].includes(url.protocol) || url.origin !== entry
-          );
-        } catch {
-          return true;
-        }
-      })
-    ) {
-      return helpers.error('any.invalid');
-    }
-    return value;
-  })
+  .custom((value: string, helpers) => validateOrigins(value, helpers))
   .messages({ 'any.invalid': 'CORS_ORIGINS must contain comma-separated HTTP(S) origins' });
+
+const productionOrigins = Joi.string()
+  .required()
+  .custom((value: string, helpers) => validateOrigins(value, helpers, true))
+  .messages({ 'any.invalid': 'CORS_ORIGINS must contain comma-separated HTTPS origins in production' });
 
 export const environmentSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').required(),
@@ -88,7 +97,11 @@ export const environmentSchema = Joi.object({
       then: Joi.required(),
       otherwise: Joi.optional(),
     }),
-  CORS_ORIGINS: origins,
+  CORS_ORIGINS: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: productionOrigins,
+    otherwise: origins,
+  }),
   THROTTLE_TTL_SECONDS: Joi.number().integer().positive().default(60),
   THROTTLE_LIMIT: Joi.number().integer().positive().default(100),
 })

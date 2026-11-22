@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class UpdateProviderProfileDto {
   @ApiPropertyOptional()
@@ -33,7 +33,7 @@ export class ProviderCategoryDto {
 }
 
 export class ProviderServiceDto {
-  @ApiProperty({ format: 'uuid' }) @IsString() serviceId!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() serviceId!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() priceFrom?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() priceTo?: string;

@@ -57,6 +57,15 @@ export class CatalogController {
   @Permissions('services.manage')
   createService(@Body() input: CreateServiceDto) { return this.catalog.createService(input); }
 
+  @Delete('admin/services/:id')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Soft-delete a service with no provider listings' })
+  @ApiNoContentResponse({ description: 'Service deleted.' })
+  @ApiConflictResponse({ description: 'Service has provider listings.' })
+  @Permissions('services.manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteService(@Param('id', ParseUUIDPipe) id: string) { await this.catalog.deleteService(id); }
+
   @Patch('admin/services/:id')
   @ApiBearerAuth()
   @Permissions('services.manage')
@@ -74,6 +83,14 @@ export class CatalogController {
   @ApiOperation({ summary: 'List categories with directly assigned serviceCount and non-deleted childCount' })
   @Permissions('categories.manage')
   adminCategories(@Query() query: AdminCategoryQueryDto) { return this.catalog.listCategoriesAdmin(query); }
+
+  @Get('admin/categories/:id/services')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List services in a category and its subcategories with provider listing counts' })
+  @Permissions('categories.manage')
+  adminCategoryServices(@Param('id', ParseUUIDPipe) id: string, @Query() query: PaginationDto) {
+    return this.catalog.listCategoryServicesAdmin(id, query);
+  }
 
   @Get('admin/services')
   @ApiBearerAuth()

@@ -33,6 +33,31 @@ describe('environment validation', () => {
     }
   });
 
+  it('requires HTTPS CORS origins in production', () => {
+    const production = {
+      ...validEnvironment,
+      NODE_ENV: 'production',
+      AUTH_APP_URL: 'https://app.example.com',
+      CORS_ORIGINS: 'https://app.example.com',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'smtp-user',
+      SMTP_PASSWORD: 'smtp-password',
+      SMTP_FROM: 'no-reply@example.com',
+    };
+    expect(
+      environmentSchema.validate({
+        ...production,
+        CORS_ORIGINS: 'https://app.example.com,https://admin.example.com',
+      }).error,
+    ).toBeUndefined();
+    const insecureOrigins = environmentSchema.validate({
+      ...production,
+      CORS_ORIGINS: 'http://app.example.com',
+    });
+    expect(insecureOrigins.error?.details.some((detail) => detail.path.includes('CORS_ORIGINS'))).toBe(true);
+  });
+
   it('requires the Neon storage variables and defaults the bucket', () => {
     const withoutEndpoint: Partial<typeof validEnvironment> = { ...validEnvironment };
     delete withoutEndpoint.AWS_ENDPOINT_URL_S3;
@@ -46,6 +71,7 @@ describe('environment validation', () => {
       ...validEnvironment,
       NODE_ENV: 'production',
       AUTH_APP_URL: 'https://app.example.com',
+      CORS_ORIGINS: 'https://app.example.com',
       SMTP_HOST: 'smtp.example.com',
       SMTP_PORT: '587',
       SMTP_USER: 'smtp-user',
