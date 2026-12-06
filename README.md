@@ -1,4 +1,4 @@
-# SERV HUB Backend
+# SEWA HUB Backend
 
 Independent NestJS modular-monolith API foundation. Phase 1 includes
 configuration validation, structured logging, security middleware, CORS,

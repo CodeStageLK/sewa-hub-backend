@@ -27,4 +27,23 @@ describe('provider service assignment', () => {
     await expect(providers.addService(principal, { serviceId: 'service-id' })).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.providerService.create).not.toHaveBeenCalled();
   });
+
+  describe('provider search reads', () => {
+    it('starts the page and count reads together and preserves pagination', async () => {
+      let resolveItems!: (items: { id: string }[]) => void;
+      const itemsPromise = new Promise<{ id: string }[]>((resolve) => { resolveItems = resolve; });
+      const findMany = jest.fn().mockReturnValue(itemsPromise);
+      const count = jest.fn().mockResolvedValue(21);
+      const providers = new ProvidersService({ providerProfile: { findMany, count } } as unknown as PrismaService);
+      const pending = providers.search({ page: 2, limit: 10 });
+
+      expect(findMany).toHaveBeenCalledTimes(1);
+      expect(count).toHaveBeenCalledTimes(1);
+      resolveItems([{ id: 'provider' }]);
+      await expect(pending).resolves.toEqual({
+        items: [{ id: 'provider' }],
+        pagination: { page: 2, limit: 10, total: 21, totalPages: 3 },
+      });
+    });
+  });
 });

@@ -15,7 +15,8 @@
 
 - Access tokens use `HS256` with `JWT_ACCESS_SECRET`; algorithm verification
   is explicitly pinned.
-- Default lifetime is 900 seconds and the validated maximum is 900 seconds.
+- Default lifetime is 1,800 seconds (30 minutes) and the validated maximum is
+  1,800 seconds.
 - Tokens contain only `sub`, `sessionId`, `tokenUse`, and standard JWT time
   claims. Role/permission claims are resolved live from PostgreSQL.
 - If `JWT_ISSUER` and `JWT_AUDIENCE` are configured, both are required and
@@ -75,7 +76,7 @@ and avoid third-party resources on token-bearing pages.
 | --- | --- |
 | `JWT_ACCESS_SECRET` | Required, at least 32 characters, independent secret |
 | `JWT_REFRESH_SECRET` | Required, at least 32 characters, distinct HMAC key |
-| `JWT_ACCESS_TTL_SECONDS` | Optional, 60–900; defaults to 900 |
+| `JWT_ACCESS_TTL_SECONDS` | Optional, 60–1,800; defaults to 1,800 |
 | `JWT_REFRESH_TTL_DAYS` | Optional, 1–90; defaults to 30 |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | Optional, but must be configured together |
 | `AUTH_APP_URL` | Required in production and whenever SMTP is configured |

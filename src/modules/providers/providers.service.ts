@@ -198,7 +198,7 @@ export class ProvidersService {
       ...(query.serviceId ? { providerServices: { some: { serviceId: query.serviceId, isActive: true } } } : {}),
       ...(coverageLocationIds.size ? { serviceAreas: { some: { locationId: { in: [...coverageLocationIds] } } } } : {}),
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.providerProfile.findMany({
         where,
         select: { id: true, providerType: true, displayName: true, description: true, experienceYears: true, profileImageId: true, contactEmail: true, contactPhone: true, verificationStatus: true, averageRating: true, totalReviews: true, profileCompletion: true, providerServices: { where: { isActive: true }, include: { service: { select: { id: true, name: true, slug: true } } } }, serviceAreas: { include: { location: { select: { id: true, type: true, name: true, slug: true } } } } },

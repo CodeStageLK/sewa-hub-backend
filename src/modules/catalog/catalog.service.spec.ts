@@ -23,6 +23,28 @@ describe('CatalogService category management', () => {
     service = new CatalogService(prisma as unknown as PrismaService);
   });
 
+  describe('catalog list reads', () => {
+    it.each(['categories', 'services'] as const)('starts %s page and count reads together and preserves pagination', async (kind) => {
+      let resolveItems!: (items: { id: string }[]) => void;
+      const itemsPromise = new Promise<{ id: string }[]>((resolve) => { resolveItems = resolve; });
+      const findMany = jest.fn().mockReturnValue(itemsPromise);
+      const count = jest.fn().mockResolvedValue(21);
+      const prisma = { category: { findMany, count }, service: { findMany, count } };
+      const catalog = new CatalogService(prisma as unknown as PrismaService);
+      const pending = kind === 'categories'
+        ? catalog.listCategories({ page: 2, limit: 10 })
+        : catalog.listServices({ page: 2, limit: 10 });
+
+      expect(findMany).toHaveBeenCalledTimes(1);
+      expect(count).toHaveBeenCalledTimes(1);
+      resolveItems([{ id: 'item' }]);
+      await expect(pending).resolves.toEqual({
+        items: [{ id: 'item' }],
+        pagination: { page: 2, limit: 10, total: 21, totalPages: 3 },
+      });
+    });
+  });
+
   describe('CatalogService category service mappings', () => {
     it('paginates descendant services and counts all provider listings', async () => {
       const categoryFind = jest.fn().mockResolvedValue({ id: 'parent' });

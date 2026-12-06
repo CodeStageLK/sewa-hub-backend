@@ -31,8 +31,8 @@ export function configureApp(app: INestApplication): void {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('SERV HUB API')
-    .setDescription('SERV HUB REST API')
+    .setTitle('SEWA HUB API')
+    .setDescription('SEWA HUB REST API')
     .setVersion('1.0')
     .addBearerAuth()
     .build();

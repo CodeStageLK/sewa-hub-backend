@@ -19,6 +19,11 @@ describe('environment validation', () => {
     expect(environmentSchema.validate(validEnvironment).error).toBeUndefined();
   });
 
+  it('defaults access tokens to 30 minutes and rejects longer lifetimes', () => {
+    expect(environmentSchema.validate(validEnvironment).value.JWT_ACCESS_TTL_SECONDS).toBe(1800);
+    expect(environmentSchema.validate({ ...validEnvironment, JWT_ACCESS_TTL_SECONDS: 1801 }).error).toBeDefined();
+  });
+
   it('rejects matching JWT secrets', () => {
     const result = environmentSchema.validate({
       ...validEnvironment,

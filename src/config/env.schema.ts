@@ -45,7 +45,7 @@ export const environmentSchema = Joi.object({
   STORAGE_BUCKET: Joi.string().default('assets'),
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_REFRESH_SECRET: Joi.string().min(32).invalid(Joi.ref('JWT_ACCESS_SECRET')).required(),
-  JWT_ACCESS_TTL_SECONDS: Joi.number().integer().min(60).max(900).default(900),
+  JWT_ACCESS_TTL_SECONDS: Joi.number().integer().min(60).max(1800).default(1800),
   JWT_REFRESH_TTL_DAYS: Joi.number().integer().min(1).max(90).default(30),
   JWT_ISSUER: Joi.string().min(1),
   JWT_AUDIENCE: Joi.string().min(1),

@@ -37,14 +37,14 @@ export class EmailService {
     email: string,
     token: string,
   ): Promise<EmailDeliveryStatus> {
-    return this.send(email, 'Verify your SERV HUB account', '/verify-email', token);
+    return this.send(email, 'Verify your SEWA HUB account', '/verify-email', token);
   }
 
   async sendPasswordResetEmail(
     email: string,
     token: string,
   ): Promise<EmailDeliveryStatus> {
-    return this.send(email, 'Reset your SERV HUB password', '/reset-password', token);
+    return this.send(email, 'Reset your SEWA HUB password', '/reset-password', token);
   }
 
   private async send(

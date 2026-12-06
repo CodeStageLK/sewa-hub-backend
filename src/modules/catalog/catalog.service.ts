@@ -23,7 +23,7 @@ export class CatalogService {
         { nameTa: { contains: query.search, mode: 'insensitive' } },
       ] } : {}),
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.category.findMany({ where, include: { children: { where: { isActive: true, deletedAt: null } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.category.count({ where }),
     ]);
@@ -176,7 +176,7 @@ export class CatalogService {
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.search ? { OR: [{ name: { contains: query.search, mode: 'insensitive' } }, { description: { contains: query.search, mode: 'insensitive' } }] } : {}),
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.service.findMany({ where, include: { category: true }, orderBy: { name: 'asc' }, skip: (page - 1) * limit, take: limit }),
       this.prisma.service.count({ where }),
     ]);
